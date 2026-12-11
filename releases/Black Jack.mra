@@ -1,0 +1,63 @@
+<misterromdescription>
+    <name>Black Jack</name>
+    <region>World</region>
+    <homebrew>no</homebrew>
+    <bootleg>no</bootleg>
+    <version></version>
+    <alternative></alternative>
+    <platform></platform>
+    <series>Black Jack</series>
+    <year>1992</year>
+    <manufacturer>Irem</manufacturer>
+    <category>Casino</category>
+
+    <setname>bj92</setname>
+    <parent>bj92</parent>
+    <mameversion>0289</mameversion>
+    <rbf>IremM78</rbf>
+    <about></about>
+
+    <resolution>15kHz</resolution>
+    <rotation>vertical (cw)</rotation>
+    <flip>yes</flip>
+
+    <players>1</players>
+    <joystick>8-way</joystick>
+    <special_controls></special_controls>
+    <num_buttons>6</num_buttons>
+    <buttons names="Stand,Hit,Bet,Double,Coin,Start 1P,Start 2P,Pause,Split,Bet x10,-" default="A,B,X,Y,Select,Start,R,L"/>
+
+    <switches default="27">
+        <dip name="ID number" bits="5,7" ids="Service Mode?,1,2,3,4,5,0xc0 (invalid),0xe0 (invalid)"/>
+        <dip name="Bet Window" bits="3" ids="Free,Dealer"/>
+        <dip name="Clear Meters" bits="4" ids="Off,On"/>
+    </switches>
+
+    <!-- Index 1: Config -->
+    <rom index="1">
+        <part>
+            01 90 00 00 DB 00 FF FF 27 FF 80 80 80 80 00 80
+            00 00 00 00 00 11 00 00 05 06 07 00 08 20 00 21
+            00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+            00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+        </part>
+    </rom>
+
+    <!-- Index 0: ROM -->
+    <rom index="0" md5="none" zip="bj92.zip">
+        <part crc="5f82fb7c" name="7.c0.ic77"/>
+        <part crc="fb2116a9" name="6.c1.ic76"/>
+        <part crc="c2a2ae52" name="5.c2.ic75"/>
+        <part crc="783a9b77" name="2.mp.ic29" offset="0x0" length="0x8000"/>
+        <part crc="860fbd4c" name="1.sp.ic23" offset="0x0" length="0x4000"/>
+        <part crc="3e2128b6" name="82s129.ic67"/>
+        <part crc="6fdff4a5" name="82s129.ic69"/>
+    </rom>
+
+    <!-- Index 4: NVRAM -->
+    <rom index="4"></rom>
+    <nvram index="4" size="2048"></nvram>
+
+    <remark>Black Jack (Irem, Satellite Unit, Rev. T)</remark>
+    <mratimestamp>20261030000000</mratimestamp>
+</misterromdescription>
