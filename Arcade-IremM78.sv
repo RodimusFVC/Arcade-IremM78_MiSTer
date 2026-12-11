@@ -115,8 +115,10 @@ wire turned    = game_vert ^ status[12];
 
 wire [1:0] ar = status[9:8];
 
-assign VIDEO_ARX = (!ar) ? (turned ? 12'd3 : 12'd4) : (ar - 1'd1);
-assign VIDEO_ARY = (!ar) ? (turned ? 12'd4 : 12'd3) : 12'd0;
+wire        lay_fb_en;
+wire [11:0] lay_ar_x, lay_ar_y;
+assign VIDEO_ARX = (!ar) ? (lay_fb_en ? lay_ar_x : turned ? 12'd3 : 12'd4) : (ar - 1'd1);
+assign VIDEO_ARY = (!ar) ? (lay_fb_en ? lay_ar_y : turned ? 12'd4 : 12'd3) : 12'd0;
 
 `include "build_id.v"
 localparam CONF_STR = {
@@ -131,6 +133,8 @@ localparam CONF_STR = {
 	"P1OGI,Scandoubler Fx,None,HQ2x,CRT 25%,CRT 50%,CRT 75%;",
 	"-;",
 	"H1P2,Game Options;",
+	"P2O[48],Palette,Version B,Version A;",
+	"P2O[47:45],Screen Layout,Vert. Top/Bottom,Horz. Top|Bottom,Horz. Bottom|Top,Vert. Bottom/Top,Single Top,Single Bottom,Split Top>HDMI,Split Top>CRT;",
 	"H1-;",
 	"P3,Pause Options;",
 	"P3OJ,Pause when OSD is open,On,Off;",
@@ -160,7 +164,7 @@ hps_io #(.CONF_STR(CONF_STR)) hps_io
 
 	.buttons(buttons),
 	.status(status),
-	.status_menumask({game_vert, ~game_vert, 1'b1, 1'b1, 1'b1, direct_video}),   // no artwork: H1 / H3 hidden
+	.status_menumask({game_vert, ~game_vert, 1'b1, 1'b1, 1'b0, direct_video}),   // H1 Game Options (Screen Layout); no artwork: H3
 
 	.ioctl_download(ioctl_download),
 	.ioctl_upload(ioctl_upload),
@@ -302,14 +306,31 @@ wire hs, vs;
 wire [7:0] r, g, b;
 wire ce_pix;
 wire        bd_hs, bd_vs, bd_hbl, bd_vbl;
-wire  [7:0] bd_r, bd_g, bd_b;
+wire  [7:0] bd_r, bd_g, bd_b, dl_r, dl_g, dl_b;
 
 // no artwork module in this core: the board's video goes straight to arcade_video / screen_rotate
 assign {hs, vs, hblank, vblank} = {bd_hs, bd_vs, bd_hbl, bd_vbl};
-assign {r, g, b} = {bd_r, bd_g, bd_b};
+// Screen Layout (Game Options): top = dealer screen, bottom = player screen (rtl/dispatcher/m78_layout.sv)
+wire [11:0] lay_fb_w, lay_fb_h;
+wire [31:0] lay_fb_base;
+wire  [7:0] lay_burstcnt, lay_be;
+wire [28:0] lay_addr;
+wire [63:0] lay_din;
+wire        lay_clk, lay_rd, lay_we;
+wire        lay_fb_on = status[47:45] != 3'd4 && status[47:45] != 3'd5 && !direct_video;
+m78_layout layout
+(
+	.clk(CLK_SYS), .layout(status[47:45]), .direct_video(direct_video),
+	.ce_pix(ce_pix), .hs_in(bd_hs), .vs_in(bd_vs), .hblank_in(bd_hbl), .vblank_in(bd_vbl),
+	.top_rgb({dl_r, dl_g, dl_b}), .bot_rgb({bd_r, bd_g, bd_b}), .rgb_out({r, g, b}),
+	.fb_en(lay_fb_en), .fb_w(lay_fb_w), .fb_h(lay_fb_h), .ar_x(lay_ar_x), .ar_y(lay_ar_y), .fb_base(lay_fb_base),
+	.fb_vbl(FB_VBL),
+	.DDRAM_CLK(lay_clk), .DDRAM_BUSY(DDRAM_BUSY), .DDRAM_BURSTCNT(lay_burstcnt), .DDRAM_ADDR(lay_addr),
+	.DDRAM_RD(lay_rd), .DDRAM_DIN(lay_din), .DDRAM_BE(lay_be), .DDRAM_WE(lay_we)
+);
 
 wire rotate_ccw = ~game_flags[7];
-wire no_rotate  = ~turned | direct_video;
+wire no_rotate  = ~turned | direct_video | lay_fb_on;          // the layout writes its own (turned) framebuffer
 wire flip       = 1'b0;
 wire        sr_fb_en, sr_clk, sr_rd, sr_we;
 wire  [4:0] sr_fb_format;
@@ -328,21 +349,21 @@ screen_rotate screen_rotate
 	.DDRAM_BE(sr_be), .DDRAM_WE(sr_we), .DDRAM_RD(sr_rd)
 );
 
-assign FB_EN     = sr_fb_en;
-assign FB_FORMAT = sr_fb_format;
-assign FB_WIDTH  = sr_fb_w;
-assign FB_HEIGHT = sr_fb_h;
-assign FB_BASE   = sr_fb_base;
-assign FB_STRIDE = sr_fb_stride;
+assign FB_EN     = lay_fb_en | sr_fb_en;
+assign FB_FORMAT = lay_fb_en ? 5'b00110 : sr_fb_format;
+assign FB_WIDTH  = lay_fb_en ? lay_fb_w : sr_fb_w;
+assign FB_HEIGHT = lay_fb_en ? lay_fb_h : sr_fb_h;
+assign FB_BASE   = lay_fb_en ? lay_fb_base : sr_fb_base;
+assign FB_STRIDE = lay_fb_en ? 14'd3072 : sr_fb_stride;
 assign DDRAM_CLK      = CLK_SYS;
-assign DDRAM_BURSTCNT = sr_burstcnt;
-assign DDRAM_ADDR     = sr_addr;
-assign DDRAM_DIN      = sr_din;
-assign DDRAM_BE       = sr_be;
-assign DDRAM_WE       = sr_we;
-assign DDRAM_RD       = sr_rd;
+assign DDRAM_BURSTCNT = lay_fb_on ? lay_burstcnt : sr_burstcnt;
+assign DDRAM_ADDR     = lay_fb_on ? lay_addr : sr_addr;
+assign DDRAM_DIN      = lay_fb_on ? lay_din : sr_din;
+assign DDRAM_BE       = lay_fb_on ? lay_be : sr_be;
+assign DDRAM_WE       = lay_fb_on ? lay_we : sr_we;
+assign DDRAM_RD       = lay_fb_on ? lay_rd : sr_rd;
 
-arcade_video #(256,24) arcade_video
+arcade_video #(512,24) arcade_video
 (
 	.*,
 
@@ -374,6 +395,7 @@ iremm78_dispatcher board
 	.ioctl_wr0(ioctl_wr & (ioctl_index == 8'd0)),
 
 	.crt_flip(status[22]),
+	.pal_alt(status[48]),
 	.h_adj(status[40:37]),
 	.v_adj(status[44:41]),
 
@@ -384,6 +406,9 @@ iremm78_dispatcher board
 	.video_vs(bd_vs),
 	.video_hblank(bd_hbl),
 	.video_vblank(bd_vbl),
+	.dealer_r(dl_r),
+	.dealer_g(dl_g),
+	.dealer_b(dl_b),
 
 	.audio_l(audio_l),
 	.audio_r(audio_r),

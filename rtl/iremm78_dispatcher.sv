@@ -20,6 +20,7 @@ module iremm78_dispatcher
     input  logic        ioctl_wr0,
 
     input  logic        crt_flip,
+    input  logic        pal_alt,           // M78 palette decode (Game Options)
     input  logic  [3:0] h_adj,
     input  logic  [3:0] v_adj,
 
@@ -243,7 +244,7 @@ m78_board m78
     .rom0_a(m78_rom0_a), .rom0_d(rom0_d), .rom1_a(m78_rom1_a), .rom1_d(rom1_d), .rom2_a(m78_rom2_a), .rom2_d(rom2_d),
     .rom3_a(m78_rom3_a), .rom3_d(rom3_d), .dealer_r(m78_dr), .dealer_g(m78_dg), .dealer_b(m78_db),
     .pr_i(m78_pr_i), .pr_o(pool_o),
-    .crt_flip(crt_flip), .h_adj(h_adj), .v_adj(v_adj),
+    .crt_flip(crt_flip), .pal_alt(pal_alt), .h_adj(h_adj), .v_adj(v_adj),
     .video_r(m78_r), .video_g(m78_g), .video_b(m78_b), .video_hs(m78_hs), .video_vs(m78_vs),
     .video_hblank(m78_hb), .video_vblank(m78_vb), .audio_l(m78_audio_l), .audio_r(m78_audio_r),
     .hs_address(hs_address), .hs_data_in(hs_data_in), .hs_data_out(m78_hs_d), .hs_write(hs_write)

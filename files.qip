@@ -21,6 +21,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/m72audio/m72audio.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/rodimus/m72audio/m72audio_fleet.sv
 set_global_assignment -name SYSTEMVERILOG_FILE Arcade-IremM78.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/iremm78_dispatcher.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/dispatcher/m78_layout.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/boards/testcard/testcard_board.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/boards/m78/bj_dealer.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/boards/m78/bj_view.sv

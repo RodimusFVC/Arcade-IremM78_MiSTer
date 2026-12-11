@@ -58,6 +58,7 @@ module m78_board
     input  ram_pool_pkg::pram_o_t [12:0] pr_o,
 
     input  logic        crt_flip,
+    input  logic        pal_alt,                     // palette decode: 0 = version B (default), 1 = version A
     input  logic  [3:0] h_adj,
     input  logic  [3:0] v_adj,
 
@@ -444,18 +445,23 @@ logic [23:0] rgb_p, rgb_d;
 assign rom2_a = (ph == 2'd1) ? {1'b0, pr_o[8].b_q}  : {1'b1, idx_p};
 assign rom3_a = (ph == 2'd1) ? {1'b0, pr_o[12].b_q} : {1'b1, idx_d};
 
-function automatic logic [7:0] lvl(input logic b0, input logic b1, input logic i0, input logic i1);
-    lvl = (i0 ? 8'h0E : 8'h00) + (i1 ? 8'h1F : 8'h00) + (b0 ? 8'h43 : 8'h00) + (b1 ? 8'h8F : 8'h00);
+// Palette: d = {PROM 1 nibble, PROM 2 nibble}. Bit-sliced: signal k (0-3) has a 2-bit level {PROM 1 bit k, PROM 2
+// bit k}; every solid colour the program uses has equal nibbles (full levels), only the felt dither mixes levels
+// (two greens). Version B: k0 = R, k1 = G, k2 = B, k3 = intensity; version A: k3 = R, k0 = intensity. Level
+// weights are own (#unverified): colour 0 / 70 / 140 / 210, intensity adds 0 / 15 / 30 / 45.
+function automatic logic [7:0] lvl(input logic m, input logic l, input logic im, input logic il);
+    lvl = (m ? 8'd140 : 8'd0) + (l ? 8'd70 : 8'd0) + (im ? 8'd30 : 8'd0) + (il ? 8'd15 : 8'd0);
 endfunction
-function automatic logic [23:0] pal(input logic [7:0] d);                 // {R, G, B}
-    pal = {lvl(d[2], d[3], d[6], d[7]), lvl(d[4], d[5], d[6], d[7]), lvl(d[0], d[1], d[6], d[7])};
+function automatic logic [23:0] pal(input logic [7:0] d, input logic alt);  // {R, G, B}
+    if (alt) pal = {lvl(d[7], d[3], d[4], d[0]), lvl(d[5], d[1], d[4], d[0]), lvl(d[6], d[2], d[4], d[0])};
+    else     pal = {lvl(d[4], d[0], d[7], d[3]), lvl(d[5], d[1], d[7], d[3]), lvl(d[6], d[2], d[7], d[3])};
 endfunction
 
 always_ff @(posedge clk) begin
     case (ph)
         2'd1: begin idx_p <= pr_o[8].b_q; idx_d <= pr_o[12].b_q; end
         2'd2: begin hi_p <= rom2_d; hi_d <= rom3_d; end
-        default: begin rgb_p <= pal({hi_p[3:0], rom2_d[3:0]}); rgb_d <= pal({hi_d[3:0], rom3_d[3:0]}); end
+        default: begin rgb_p <= pal({hi_p[3:0], rom2_d[3:0]}, pal_alt); rgb_d <= pal({hi_d[3:0], rom3_d[3:0]}, pal_alt); end
     endcase
     if (ce_pix) begin
         {dly_hb, dly_vb, dly_hs, dly_vs} <= {dly_hb[0], hblank, dly_vb[0], vblank, dly_hs[0], hsync, dly_vs[0], vsync};
