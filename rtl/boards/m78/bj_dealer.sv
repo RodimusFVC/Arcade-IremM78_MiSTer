@@ -130,12 +130,18 @@ endfunction
 // Polls get a check state after them, so a decision always uses the result of the frame just finished.
 
 typedef enum logic [4:0] {
-    S_BOOT, S_D5, S_D5_WAIT, S_BET, S_BET_CHK, S_SYNC, S_SYNC_CHK, S_DEAL_B0, S_DEAL_DRAW, S_DEAL_B2, S_DEAL_C0,
+    S_BOOT, S_D5, S_D5_WAIT, S_OPEN, S_WIN, S_WIN_CHK, S_CLOSE_A6, S_CLOSE_CHK, S_GAP, S_GAP_CHK, S_SYNC, S_SYNC_CHK, S_DEAL_B0, S_DEAL_DRAW, S_DEAL_B2, S_DEAL_C0,
     S_INS_D0, S_INS_D1, S_INS_CHK, S_B4, S_PLAY, S_PLAY_CHK, S_PLAY_CARD, S_DPLAY, S_E0, S_E1, S_E7, S_WAIT
 } st_t;
 
 st_t        st, st_ret, st_after;       // st_ret: after S_WAIT; st_after: after a sync point
-logic [7:0] bet, bet_age;
+logic [7:0] bet;
+logic [10:0] bet_age, rnd_age;           // frames since the bet last changed / since the window opened (gap: idle time)
+logic       had_bet;                    // a bet is on the table in this window
+localparam logic [10:0] BET_HOLD = 11'd279;      // ~5 s at 55.8 Hz: close this long after the last bet change
+localparam logic [10:0] WINDOW   = 11'd558;      // ~10 s: close a window nobody bet in
+localparam logic [10:0] GAP      = 11'd1116;    // ~20 s between a window nobody bet in and the next one
+                                                // (own timings, #unverified; owner: lengthen if too short)
 logic [7:0] p1, p2, d_up;
 logic [4:0] d_hard;                     // dealer hand, aces counted 1
 logic       d_ace, d_bj;
@@ -157,7 +163,7 @@ always_ff @(posedge clk) begin
 
     if (reset || unit == 3'd0) begin
         st <= S_BOOT; drawing <= 1'b0; drawn <= 1'b0; used <= 52'd0; round_live <= 1'b0;
-        bet <= 8'd0; bet_age <= 8'd0; since_poll <= 6'd0; dealer_total <= 5'd0; e_n <= 3'd0; confirm <= 1'b0;
+        bet <= 8'd0; bet_age <= 11'd0; rnd_age <= 11'd0; had_bet <= 1'b0; since_poll <= 6'd0; dealer_total <= 5'd0; e_n <= 3'd0; confirm <= 1'b0;
         view_n <= 4'd0; view_cards <= 64'd0; view_hole <= 1'b0; view_total <= 1'b0;
     end else if (drawing) begin                                 // draw one card: retry until an unused one comes up
         if (pick < 6'd52 && !used[pick]) begin
@@ -171,18 +177,42 @@ always_ff @(posedge clk) begin
         case (st)
             S_BOOT:     if (since_poll >= 6'd2) issue(8'h92, 1'b0, 8'h00, S_D5);
             S_D5:       if (since_poll >= 6'd4) begin confirm <= 1'b1; issue(8'hD5, 1'b0, 8'h00, S_D5_WAIT); end
-            S_D5_WAIT:  if (since_poll >= 6'd32) issue(8'hA6, 1'b1, 8'h00, S_BET_CHK);
+            S_D5_WAIT:  if (since_poll >= 6'd32) issue(8'hA6, 1'b1, 8'h00, S_OPEN);    // $A6 = confirm (state 1)
 
-            // betting: read the bet every 16 frames; close ~4 s after the last change once there is a bet
-            S_BET:      if (since_poll >= 6'd16) issue(8'hA6, 1'b1, 8'h00, S_BET_CHK);
-            S_BET_CHK:  begin
-                            if (te_res != bet) begin bet <= te_res; bet_age <= 8'd0; end
-                            else if (bet_age < 8'd240) bet_age <= bet_age + 8'd16;
-                            if (te_res != 8'd0 && te_res == bet && bet_age >= 8'd224) begin
+            // betting rounds: $A3 = this seat to screen 3 (felt / INSERT COIN page; bets taken while E221 b5 is clear,
+            // betting screen whenever there are credits), `$90` status polls (E101 b3 betting screen up, b5 bet
+            // changed, b6 bet placed), close = $A5 (no more bets: E221 b5) then $A6 (read the bet: b6). A bet -> the
+            // satellite deals (state 2, parks at the sync point); none -> it runs its own attract cycle (E221 = $80,
+            // ~7.4 s per page). Window: ~5 s after the last bet change, or ~10 s with no bet; then a ~20 s gap, cut
+            // short as soon as the seat shows credits (a coin during attract opens the next window at once).
+            S_OPEN:     begin
+                            rnd_age <= 11'd0; bet_age <= 11'd0; had_bet <= 1'b0;
+                            issue(8'hA3, 1'b0, 8'h00, S_WIN);
+                        end
+            S_WIN:      if (since_poll >= 6'd16) issue(8'h90, 1'b1, 8'h00, S_WIN_CHK);
+            S_WIN_CHK:  begin
+                            if (rnd_age < 11'd1000) rnd_age <= rnd_age + 11'd16;
+                            if (te_res[5] || te_res[6] != had_bet) bet_age <= 11'd0;
+                            else if (bet_age < 11'd1000) bet_age <= bet_age + 11'd16;
+                            had_bet <= te_res[6];
+                            if ((had_bet && te_res[6] && !te_res[5] && bet_age >= BET_HOLD) ||
+                                (!had_bet && !te_res[6] && rnd_age >= WINDOW))
+                                issue(8'hA5, 1'b0, 8'h00, S_CLOSE_A6);
+                            else st <= S_WIN;
+                        end
+            S_CLOSE_A6: if (since_poll >= 6'd4) issue(8'hA6, 1'b1, 8'h00, S_CLOSE_CHK);
+            S_CLOSE_CHK: begin
+                            bet <= te_res;
+                            if (te_res != 8'd0) begin
                                 used <= 52'd0; round_live <= 1'b1; st_after <= S_DEAL_B0;
                                 view_n <= 4'd0; view_total <= 1'b0; view_hole <= 1'b0;
-                                issue(8'hA5, 1'b0, 8'h00, S_SYNC);
-                            end else st <= S_BET;
+                                st <= S_SYNC;
+                            end else begin rnd_age <= 11'd0; st <= S_GAP; end
+                        end
+            S_GAP:      if (since_poll >= 6'd16) issue(8'h90, 1'b1, 8'h00, S_GAP_CHK);
+            S_GAP_CHK:  begin
+                            rnd_age <= rnd_age + 11'd16;
+                            st <= (te_res[3] || te_res[6] || rnd_age >= GAP) ? S_OPEN : S_GAP;
                         end
 
             // sync point: the satellite parks with E22D = $FF until the dealer reads $93
@@ -242,7 +272,7 @@ always_ff @(posedge clk) begin
                         end
             S_E0:       begin e_n <= 3'd0; issue(8'hE0, 1'b0, {3'd0, d_best}, S_E1); end
             S_E1:       begin e_n <= e_n + 3'd1; issue(8'hE1 + {5'd0, e_n}, 1'b1, 8'h00, (e_n == 3'd3) ? S_E7 : S_E1); end
-            S_E7:       begin round_live <= 1'b0; bet <= 8'd0; bet_age <= 8'd0; st_after <= S_BET; issue(8'hE7, 1'b0, 8'h00, S_SYNC); end
+            S_E7:       begin round_live <= 1'b0; bet <= 8'd0; bet_age <= 11'd0; rnd_age <= 11'd0; st_after <= S_OPEN; issue(8'hE7, 1'b0, 8'h00, S_SYNC); end
             default:    st <= S_BOOT;
         endcase
     end

@@ -51,8 +51,9 @@ class Core(mra_lib.Core):
 
     # The program reads these (Claude/iremm78_core_2026-12-10.md): IN1 bit 2 = Bet (+1), bit 4 = Double, bit 5 = Split,
     # bit 7 = Bet x10, all active high (MAME lists bits 2-7 as DIPs); IN0 bit 5 = the coin switch (the board turns a press
-    # into the coin mech's bit 4 / bit 5 sequence); DSW1 bit 3 = 1 gates betting on a dealer signal the stand-in never
-    # gives (betting would never open) -> DIP "Bet Window", default Free; bit 4 = clear the meters at power-up.
+    # into the coin mech's bit 4 / bit 5 sequence); DSW1 bit 3 = 1: the seat only shows the betting screen while bets
+    # are closed (no bet can be placed: display-only), 0: normal play -> DIP "Bet Window", default Free; bit 4 = clear
+    # the meters at power-up.
     IN1_BUTTONS = {0x04: "BUTTON3", 0x10: "BUTTON4", 0x20: "BUTTON5", 0x80: "BUTTON6"}
 
     def port_fixup(self, g, ports):

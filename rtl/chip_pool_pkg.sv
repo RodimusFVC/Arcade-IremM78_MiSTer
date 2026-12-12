@@ -1586,6 +1586,56 @@ typedef i8088_o_t v20_o_t;
 typedef i8086_i_t v30_i_t;
 typedef i8086_o_t v30_o_t;
 
+// NEC V35 (uPD70330; x86sv, rtl/x86sv35_fleet.sv x86sv_v35): the chip's own pins (NEC V25/V35 hardware UM U13030E,
+// 2.1.2 and table 5-1 (b)). ce = one oscillator clock fX (X1); the chip divides it to the system clock fCLK =
+// fX / 2, / 4 or / 8 by PRC.PCK (UM 8.2; reset / 8). The multiplexed address pins
+// (A9/A1 .. A17/A18, A19, A18/UBE) are given demultiplexed: addr is the full physical address of the current bus cycle.
+// Ports: one bit per pin; a pin's shared function (NMI, INTP0-2, POLL / INT, READY, DMARQ / HLDRQ in; TOUT, SCK0,
+// INTAK, DMAAK / TC / HLDAK, CLKOUT out) is the same pin, selected inside the chip by PMCn / PMn as on the silicon.
+//   P0: P00-P06, P07 / CLKOUT
+//   P1: P10 / NMI, P11 / INTP0, P12 / INTP1, P13 / INTP2 / INTAK, P14 / POLL / INT, P15 / TOUT, P16 / SCK0, P17 / READY
+//   P2: P20 / DMARQ0, P21 / DMAAK0, P22 / TC0, P23 / DMARQ1, P24 / DMAAK1, P25 / TC1, P26 / HLDAK, P27 / HLDRQ
+//   PT: PT0-PT7 comparator inputs, given as the comparator result (1 = pin above the VTH threshold chosen by PMT).
+// Opcode decryption (Irem / Nanao secure V35, a 256-byte table per part): in secure mode (MF = 0) every opcode byte
+// the CPU takes from its queue is sent out on dec_a and the byte on dec_q is executed instead (combinational lookup,
+// same clock); operands, ModRM and immediates are not translated. A plain V35: tie dec_q = dec_a (never in secure mode).
+typedef struct packed {
+    logic        reset;                 // RESET pin, active high here
+    logic        ce;                    // one oscillator clock fX (X1); fCLK = fX / 2 / 4 / 8 by PRC.PCK
+    logic [15:0] din;                   // D15-D0 read data, taken in the bus cycle's data clock
+    logic  [7:0] p0_i;                  // port pins as read (input mode / shared input functions)
+    logic  [7:0] p1_i;                  // P10 = NMI, P11-P13 = INTP0-2, P14 = POLL / INT, P17 = READY
+    logic  [7:0] p2_i;                  // P20 = DMARQ0, P23 = DMARQ1, P27 = HLDRQ
+    logic  [7:0] pt_i;                  // PT0-PT7 comparator results
+    logic  [1:0] rxd;                   // RXD1, RXD0
+    logic  [1:0] cts_i;                 // CTS1, CTS0 (CTS0 = reception clock in I/O interface mode)
+    logic  [7:0] dec_q;                 // decrypted opcode for dec_a (tie to dec_a when unused)
+    logic        sec;                   // secure (encrypted) part: resets into secure mode (MF = 0), interrupts and
+                                        // bank switches return to it, BRKS enters it; 0 = plain V35 (MF stays 1)
+} v35_i_t;
+typedef struct packed {
+    logic [19:0] addr;                  // physical address of the current bus cycle (demultiplexed)
+    logic        ube_n;                 // UBE: high-order bank (D15-D8) selected; A0 low = low-order bank
+    logic        r_w;                   // R/W: 1 read, 0 write
+    logic        mreq_n;                // MREQ: bus cycle started
+    logic        mstb_n;                // MSTB: memory read / write strobe
+    logic        iostb_n;               // IOSTB: I/O read / write strobe
+    logic        refrq_n;               // REFRQ: refresh cycle
+    logic [15:0] dout;                  // D15-D0 write data
+    logic        d_oe;                  // data bus driven by the V35
+    logic  [7:0] p0_o;                  // port pin output values (output mode / shared output functions)
+    logic  [7:0] p0_oe;                 //   1 = pin driven by the V35
+    logic  [7:0] p1_o;                  // P13 = INTAK, P15 = TOUT, P16 = SCK0
+    logic  [7:0] p1_oe;
+    logic  [7:0] p2_o;                  // P21 = DMAAK0, P22 = TC0, P24 = DMAAK1, P25 = TC1, P26 = HLDAK
+    logic  [7:0] p2_oe;
+    logic  [1:0] txd;                   // TXD1, TXD0
+    logic        cts0_o;                // CTS0 as reception clock output (I/O interface mode)
+    logic        cts0_oe;
+    logic  [7:0] dec_a;                 // opcode byte to decrypt
+    logic        dec_sec;               // secure mode (MF = 0): dec_q is used
+} v35_o_t;
+
 // Votrax SC-01 / SC-01A (rtl/sound/sc01, ours); the internal ROM is a dispatcher ROM block
 typedef struct packed {
     logic        reset;

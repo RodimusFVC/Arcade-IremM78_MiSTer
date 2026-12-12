@@ -445,16 +445,17 @@ logic [23:0] rgb_p, rgb_d;
 assign rom2_a = (ph == 2'd1) ? {1'b0, pr_o[8].b_q}  : {1'b1, idx_p};
 assign rom3_a = (ph == 2'd1) ? {1'b0, pr_o[12].b_q} : {1'b1, idx_d};
 
-// Palette: d = {PROM 1 nibble, PROM 2 nibble}. Bit-sliced: signal k (0-3) has a 2-bit level {PROM 1 bit k, PROM 2
-// bit k}; every solid colour the program uses has equal nibbles (full levels), only the felt dither mixes levels
-// (two greens). Version B: k0 = R, k1 = G, k2 = B, k3 = intensity; version A: k3 = R, k0 = intensity. Level
-// weights are own (#unverified): colour 0 / 70 / 140 / 210, intensity adds 0 / 15 / 30 / 45.
-function automatic logic [7:0] lvl(input logic m, input logic l, input logic im, input logic il);
-    lvl = (m ? 8'd140 : 8'd0) + (l ? 8'd70 : 8'd0) + (im ? 8'd30 : 8'd0) + (il ? 8'd15 : 8'd0);
+// Palette: d = {PROM 1 nibble, PROM 2 nibble}; the colour is PROM 1's nibble alone. Pages are changed by recolouring
+// old text to colour $F without rewriting its tiles: PROM 1 gives every pen of colour $F the same green (the felt's
+// two pens differ only in PROM 2), so leftovers and blank-tile panels vanish into a plain felt, as on the flyer.
+// Every other on-screen colour has equal nibbles. PROM 2's use is unknown (not shown). Version B: bit 0 = R, 1 = G,
+// 2 = B, 3 = intensity; version A: bit 3 = R, bit 0 = intensity. Levels own (#unverified): colour 210, intensity +45.
+function automatic logic [7:0] lvl(input logic c, input logic i);
+    lvl = (c ? 8'd210 : 8'd0) + (i ? 8'd45 : 8'd0);
 endfunction
 function automatic logic [23:0] pal(input logic [7:0] d, input logic alt);  // {R, G, B}
-    if (alt) pal = {lvl(d[7], d[3], d[4], d[0]), lvl(d[5], d[1], d[4], d[0]), lvl(d[6], d[2], d[4], d[0])};
-    else     pal = {lvl(d[4], d[0], d[7], d[3]), lvl(d[5], d[1], d[7], d[3]), lvl(d[6], d[2], d[7], d[3])};
+    if (alt) pal = {lvl(d[7], d[4]), lvl(d[5], d[4]), lvl(d[6], d[4])};
+    else     pal = {lvl(d[4], d[7]), lvl(d[5], d[7]), lvl(d[6], d[7])};
 endfunction
 
 always_ff @(posedge clk) begin
